@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>E-Ra Fire/Smoke/IMU Control</title>
+
+  <!-- E-Ra Widget SDK -->
+  <script src="https://www.unpkg.com/@eohjsc/era-widget@1.1.6/src/index.js"></script>
+  <!-- SDK usage: init / onConfiguration / onValues / triggerAction ... -->
+  <!-- Ref: E-Ra Widget README -->
+  <!-- https://github.com/eoh-public/era-widget -->
+  <style>
+    :root{
+      --bg:#0b1220;
+      --card:rgba(255,255,255,.06);
+      --stroke:rgba(255,255,255,.12);
+      --text:rgba(255,255,255,.92);
+      --muted:rgba(255,255,255,.65);
+      --good:#27c93f;
+      --warn:#ffbd2e;
+      --bad:#ff5f56;
+      --btn:#1a2a4a;
+      --btn2:#233a66;
+      --shadow: 0 10px 30px rgba(0,0,0,.35);
+      --radius: 16px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji","Segoe UI Emoji";
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; padding:16px;
+      background: radial-gradient(1200px 600px at 10% 0%, rgba(66,133,244,.25), transparent 60%),
+                  radial-gradient(900px 500px at 90% 20%, rgba(255,95,86,.16), transparent 55%),
+                  var(--bg);
+      color:var(--text);
+    }
+    .wrap{max-width:980px;margin:0 auto;}
+    .top{
+      display:flex; gap:12px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap;
+      margin-bottom:12px;
+    }
+    .title{
+      display:flex; flex-direction:column; gap:4px;
+    }
+    .title h1{font-size:18px;margin:0;letter-spacing:.2px}
+    .title .sub{font-size:12px;color:var(--muted)}
+    .pill{
+      display:inline-flex; align-items:center; gap:8px;
+      padding:8px 10px; border:1px solid var(--stroke);
+      border-radius:999px; background:rgba(255,255,255,.04);
+      box-shadow: var(--shadow);
+      font-size:12px; color:var(--muted);
+      min-width: 210px;
+    }
+    .dot{width:8px;height:8px;border-radius:50%;background:var(--warn)}
+    .grid{
+      display:grid; gap:12px;
+      grid-template-columns: repeat(12, 1fr);
+    }
+    .card{
+      background:var(--card);
+      border:1px solid var(--stroke);
+      border-radius:var(--radius);
+      box-shadow: var(--shadow);
+      padding:14px;
+    }
+    .span-6{grid-column: span 6;}
+    .span-4{grid-column: span 4;}
+    .span-12{grid-column: span 12;}
+    @media (max-width: 760px){
+      .span-6,.span-4{grid-column: span 12;}
+      body{padding:12px}
+    }
+    .row{display:flex; gap:10px; align-items:center; justify-content:space-between;}
+    .label{font-size:12px;color:var(--muted)}
+    .value{font-size:22px;font-weight:700;letter-spacing:.2px}
+    .mini{font-size:12px;color:var(--muted)}
+    .badge{
+      padding:6px 10px; border-radius:999px;
+      border:1px solid var(--stroke);
+      background:rgba(0,0,0,.15);
+      font-size:12px;
+      display:inline-flex; gap:8px; align-items:center;
+    }
+    .badge .b{width:8px;height:8px;border-radius:50%}
+    .b-good{background:var(--good)}
+    .b-warn{background:var(--warn)}
+    .b-bad{background:var(--bad)}
+    .btns{display:flex; gap:10px; flex-wrap:wrap; margin-top:10px}
+    button{
+      border:1px solid var(--stroke);
+      background: linear-gradient(180deg, rgba(255,255,255,.06), rgba(255,255,255,.02));
+      color:var(--text);
+      padding:10px 12px;
+      border-radius:12px;
+      cursor:pointer;
+      min-width: 140px;
+      box-shadow: 0 8px 18px rgba(0,0,0,.25);
+      transition: transform .06s ease, filter .12s ease;
+      font-weight:600;
+    }
+    button:hover{filter:brightness(1.08)}
+    button:active{transform: translateY(1px)}
+    button.secondary{min-width:120px; background: rgba(255,255,255,.03);}
+    button.on{outline:2px solid rgba(39,201,63,.35)}
+    button.off{outline:2px solid rgba(255,95,86,.25)}
+    .hint{
+      margin-top:10px;
+      font-size:12px;
+      color:var(--muted);
+      line-height:1.5;
+    }
+    .mono{font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono","Courier New", monospace;}
+    .err{
+      margin-top:10px;
+      font-size:12px;
+      color:rgba(255,95,86,.92);
+      white-space:pre-wrap;
+    }
+  </style>
+</head>
+
+<body>
+<div class="wrap">
+  <div class="top">
+    <div class="title">
+      <h1>🔥 Fire/Smoke + IMU + Control (E-Ra iFrame)</h1>
+      <div class="sub">Realtime: V1 FireADC • V2 SmokeADC • V4 IMUΔ • V6 Alarm • V7 Fan • V8 Pump • V9 Servo</div>
+    </div>
+    <div class="pill" id="connPill">
+      <span class="dot" id="connDot"></span>
+      <span id="connText">Đang kết nối E-Ra...</span>
+    </div>
+  </div>
+
+  <div class="grid">
+    <!-- Sensors -->
+    <div class="card span-4">
+      <div class="row">
+        <div>
+          <div class="label">Fire ADC (V1)</div>
+          <div class="value" id="fireAdc">--</div>
+          <div class="mini">Ngưỡng của bạn: 1800</div>
+        </div>
+        <div class="badge" id="fireBadge"><span class="b b-warn"></span><span>--</span></div>
+      </div>
+    </div>
+
+    <div class="card span-4">
+      <div class="row">
+        <div>
+          <div class="label">Smoke ADC (V2)</div>
+          <div class="value" id="smokeAdc">--</div>
+          <div class="mini">Ngưỡng của bạn: 1200 (invert)</div>
+        </div>
+        <div class="badge" id="smokeBadge"><span class="b b-warn"></span><span>--</span></div>
+      </div>
+    </div>
+
+    <div class="card span-4">
+      <div class="row">
+        <div>
+          <div class="label">IMU Δ (V4)</div>
+          <div class="value" id="imuDelta">--</div>
+          <div class="mini">Trigger: Δ &gt; 0.50g</div>
+        </div>
+        <div class="badge" id="imuBadge"><span class="b b-warn"></span><span>--</span></div>
+      </div>
+    </div>
+
+    <!-- States -->
+    <div class="card span-6">
+      <div class="row">
+        <div>
+          <div class="label">Trạng thái hệ thống</div>
+          <div class="mini">Các state đọc từ realtime configs (V6/V7/V8/V9)</div>
+        </div>
+        <div class="badge" id="modeBadge"><span class="b b-warn"></span><span>MODE: (local)</span></div>
+      </div>
+
+      <div class="btns">
+        <button class="secondary" id="btnAuto">MODE: AUTO</button>
+        <button class="secondary" id="btnManual">MODE: MANUAL</button>
+      </div>
+
+      <div class="hint">
+        Lưu ý: Code ESP32 của bạn <b>chỉ nhận MODE qua V0</b> (không virtualWrite trả về),
+        nên widget hiển thị MODE là <i>local</i> theo lần bạn bấm.
+      </div>
+    </div>
+
+    <div class="card span-6">
+      <div class="row">
+        <div>
+          <div class="label">Điều khiển (Actions)</div>
+          <div class="mini">Fan (V7) • Pump (V8) • Alarm (V6)</div>
+        </div>
+        <div class="badge" id="stateBadge"><span class="b b-warn"></span><span>--</span></div>
+      </div>
+
+      <div class="btns">
+        <button id="btnFanOn">FAN ON</button>
+        <button id="btnFanOff" class="secondary">FAN OFF</button>
+
+        <button id="btnPumpOn">PUMP ON</button>
+        <button id="btnPumpOff" class="secondary">PUMP OFF</button>
+
+        <button id="btnAlarmOn">ALARM ON</button>
+        <button id="btnAlarmOff" class="secondary">ALARM OFF</button>
+      </div>
+
+      <div class="hint">
+        Trong <b>AUTO</b> thì ESP32 tự điều khiển fan/pump/alarm theo cảm biến. Trong <b>MANUAL</b> thì theo lệnh bạn bấm.
+      </div>
+
+      <div class="err" id="errBox" style="display:none;"></div>
+    </div>
+
+    <!-- Servo -->
+    <div class="card span-12">
+      <div class="row">
+        <div>
+          <div class="label">Servo State (V9)</div>
+          <div class="value" id="servoState">--</div>
+          <div class="mini">ESP32 virtualWrite V9 = 1 khi đang HOLDING, 0 khi IDLE</div>
+        </div>
+        <div class="badge" id="servoBadge"><span class="b b-warn"></span><span>--</span></div>
+      </div>
+    </div>
+
+    <div class="card span-12">
+      <div class="label">Debug</div>
+      <div class="mini mono" id="dbg">Chờ configuration...</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // E-Ra Widget SDK exposes global "eraWidget" when loaded via script tag
+  // Ref usage: eraWidget.init({ onConfiguration, onValues, ... }) :contentReference[oaicite:1]{index=1}
+  const $ = (id) => document.getElementById(id);
+
+  const connDot  = $("connDot");
+  const connText = $("connText");
+  const dbg      = $("dbg");
+  const errBox   = $("errBox");
+
+  // UI fields
+  const fireAdcEl   = $("fireAdc");
+  const smokeAdcEl  = $("smokeAdc");
+  const imuDeltaEl  = $("imuDelta");
+  const servoStateEl= $("servoState");
+
+  const fireBadge = $("fireBadge");
+  const smokeBadge = $("smokeBadge");
+  const imuBadge = $("imuBadge");
+  const servoBadge = $("servoBadge");
+  const stateBadge = $("stateBadge");
+  const modeBadge  = $("modeBadge");
+
+  // Local mode state (because ESP32 code doesn't write V0 back)
+  let localManualMode = false;
+
+  // Will be filled from onConfiguration
+  let widgetConfig = null;
+  let actionKeyGuess = null;
+
+  // Expected realtime configs order (you must configure in E-Ra exactly like this):
+  // 0: FireADC (V1)
+  // 1: SmokeADC (V2)
+  // 2: IMU Delta (V4)
+  // 3: Alarm State (V6)
+  // 4: Fan State (V7)
+  // 5: Pump State (V8)
+  // 6: Servo State (V9)
+  const RT = {
+    FIRE_ADC: 0,
+    SMOKE_ADC: 1,
+    IMU_DELTA: 2,
+    ALARM: 3,
+    FAN: 4,
+    PUMP: 5,
+    SERVO: 6,
+  };
+
+  // Expected actions order (you must configure in E-Ra exactly like this):
+  // 0: MODE AUTO  (write V0 = 0)
+  // 1: MODE MANUAL(write V0 = 1)
+  // 2: FAN ON     (write V7 = 1)
+  // 3: FAN OFF    (write V7 = 0)
+  // 4: PUMP ON    (write V8 = 1)
+  // 5: PUMP OFF   (write V8 = 0)
+  // 6: ALARM ON   (write V6 = 1)
+  // 7: ALARM OFF  (write V6 = 0)
+  const ACT = {
+    MODE_AUTO: 0,
+    MODE_MANUAL: 1,
+    FAN_ON: 2,
+    FAN_OFF: 3,
+    PUMP_ON: 4,
+    PUMP_OFF: 5,
+    ALARM_ON: 6,
+    ALARM_OFF: 7,
+  };
+
+  function setConn(state, text){
+    // state: "ok" | "warn" | "bad"
+    connDot.style.background =
+      state === "ok" ? "var(--good)" :
+      state === "bad" ? "var(--bad)" : "var(--warn)";
+    connText.textContent = text;
+  }
+
+  function setBadge(el, level, text){
+    const dot = el.querySelector(".b");
+    dot.className = "b " + (level==="good" ? "b-good" : level==="bad" ? "b-bad" : "b-warn");
+    el.querySelector("span:last-child").textContent = text;
+  }
+
+  function showErr(e){
+    errBox.style.display = "block";
+    errBox.textContent = String(e && (e.stack || e.message || e));
+  }
+
+  function guessActionKey(configuration){
+    // SDK docs say triggerAction(actionKey: uuid4, actionIndex, data) :contentReference[oaicite:2]{index=2}
+    // Different E-Ra builds may name it differently, so we try a few common fields.
+    return configuration?.action_key
+        || configuration?.actionKey
+        || configuration?.key
+        || configuration?.id
+        || configuration?.widget_id
+        || configuration?.url
+        || null;
+  }
+
+  function trigger(index, data){
+    try{
+      if (!window.eraWidget) throw new Error("eraWidget SDK chưa load được.");
+      if (!actionKeyGuess) throw new Error("Chưa nhận được configuration/actionKey từ E-Ra.");
+      window.eraWidget.triggerAction(actionKeyGuess, index, data || {});
+      errBox.style.display = "none";
+    }catch(e){
+      showErr(e);
+    }
+  }
+
+  function refreshModeUI(){
+    setBadge(modeBadge, localManualMode ? "warn" : "good", "MODE: " + (localManualMode ? "MANUAL" : "AUTO"));
+    $("btnAuto").classList.toggle("on", !localManualMode);
+    $("btnManual").classList.toggle("on", localManualMode);
+  }
+
+  // Button bindings
+  $("btnAuto").onclick = () => { localManualMode = false; refreshModeUI(); trigger(ACT.MODE_AUTO); };
+  $("btnManual").onclick = () => { localManualMode = true; refreshModeUI(); trigger(ACT.MODE_MANUAL); };
+
+  $("btnFanOn").onclick = () => trigger(ACT.FAN_ON);
+  $("btnFanOff").onclick = () => trigger(ACT.FAN_OFF);
+
+  $("btnPumpOn").onclick = () => trigger(ACT.PUMP_ON);
+  $("btnPumpOff").onclick = () => trigger(ACT.PUMP_OFF);
+
+  $("btnAlarmOn").onclick = () => trigger(ACT.ALARM_ON);
+  $("btnAlarmOff").onclick = () => trigger(ACT.ALARM_OFF);
+
+  refreshModeUI();
+  setConn("warn", "Đang kết nối E-Ra...");
+
+  // Init SDK
+  try{
+    window.eraWidget.init({
+      needRealtimeConfigs: true,
+      needActions: true,
+      needHistoryConfigs: false,
+      // we need 7 realtime configs + 8 actions
+      minRealtimeConfigsCount: 7,
+      maxRealtimeConfigsCount: 7,
+      minActionsCount: 8,
+      maxActionsCount: 8,
+
+      onConfiguration: (configuration) => {
+        widgetConfig = configuration;
+        actionKeyGuess = guessActionKey(configuration);
+
+        setConn("ok", "Đã kết nối E-Ra ✓");
+        dbg.textContent =
+          "configuration received:\n" +
+          JSON.stringify({
+            url: configuration?.url,
+            actionKeyGuess,
+            realtime_configs: configuration?.realtime_configs?.map((x,i)=>({i, name:x?.name, sensor_id:x?.sensor_id, chip_id:x?.chip_id, id:x?.id})),
+            actions: configuration?.actions?.map((x,i)=>({i, name:x?.name, id:x?.id, key:x?.key})) || "(actions may be hidden by platform build)"
+          }, null, 2);
+      },
+
+      onValues: (values) => {
+        // Example in docs: { 1: { value: 2 } } :contentReference[oaicite:3]{index=3}
+        // values[index]?.value
+        const get = (idx) => {
+          const v = values && values[idx];
+          const raw = (v && (v.value ?? v.val ?? v.data ?? v)) ?? null;
+          // Some builds wrap: {value: ...}
+          return (typeof raw === "object" && raw && "value" in raw) ? raw.value : raw;
+        };
+
+        const fireAdc = get(RT.FIRE_ADC);
+        const smokeAdc = get(RT.SMOKE_ADC);
+        const imuDelta = get(RT.IMU_DELTA);
+
+        const alarm = get(RT.ALARM);
+        const fan   = get(RT.FAN);
+        const pump  = get(RT.PUMP);
+        const servo = get(RT.SERVO);
+
+        if (fireAdc != null) fireAdcEl.textContent = String(fireAdc);
+        if (smokeAdc != null) smokeAdcEl.textContent = String(smokeAdc);
+        if (imuDelta != null) imuDeltaEl.textContent = String(imuDelta);
+
+        // Simple status labeling (you can tweak thresholds here if you want)
+        if (fireAdc != null) {
+          const isFire = Number(fireAdc) > 1800;
+          setBadge(fireBadge, isFire ? "bad" : "good", isFire ? "FIRE" : "OK");
+        }
+        if (smokeAdc != null) {
+          // Your code uses invert, threshold 1200: smoke when adc < 1200
+          const isSmoke = Number(smokeAdc) < 1200;
+          setBadge(smokeBadge, isSmoke ? "bad" : "good", isSmoke ? "SMOKE" : "OK");
+        }
+        if (imuDelta != null) {
+          const trig = Number(imuDelta) > 0.50;
+          setBadge(imuBadge, trig ? "warn" : "good", trig ? "TRIGGER" : "STABLE");
+        }
+
+        if (servo != null) {
+          const on = Number(servo) === 1;
+          servoStateEl.textContent = on ? "HOLDING (1)" : "IDLE (0)";
+          setBadge(servoBadge, on ? "warn" : "good", on ? "SERVO ON" : "SERVO OFF");
+        }
+
+        // State summary
+        const s = [
+          `ALARM:${Number(alarm)===1 ? "ON" : "OFF"}`,
+          `FAN:${Number(fan)===1 ? "ON" : "OFF"}`,
+          `PUMP:${Number(pump)===1 ? "ON" : "OFF"}`
+        ].join(" • ");
+        setBadge(stateBadge, (Number(alarm)===1) ? "bad" : "good", s);
+      },
+    });
+  }catch(e){
+    setConn("bad", "Không init được SDK");
+    showErr(e);
+  }
+</script>
+</body>
+</html>
